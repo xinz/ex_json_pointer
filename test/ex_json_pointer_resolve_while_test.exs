@@ -137,7 +137,7 @@ defmodule ExJSONPointerResolveWhileTest do
                {42, ["~01", "a~1b"]}
     end
 
-    for pointer <- ["/c%d/%2F", "#/c%25d/%252F"] do
+    for pointer <- ["/c%d/%2F", "#/c%25d/%252F", "#%2Fc%25d%2F%252F", "#%2fc%25d/%252F"] do
       assert ExJSONPointer.resolve_while(document, pointer, [], &collect_tokens/3) ==
                {43, ["%2F", "c%d"]}
     end
@@ -152,7 +152,7 @@ defmodule ExJSONPointerResolveWhileTest do
   end
 
   test "preserves invalid string-pointer syntax errors" do
-    for pointer <- ["plain", "#plain", "##/a"] do
+    for pointer <- ["plain", "#plain", "##/a", "#%252F", "#%2Fa#b"] do
       assert ExJSONPointer.resolve_while(%{}, pointer, [], &collect_tokens/3) ==
                {:error, "invalid JSON pointer syntax"}
     end

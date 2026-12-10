@@ -98,6 +98,11 @@ defmodule ExJSONPointerValidJsonPointerTest do
       refute ExJSONPointer.valid_json_pointer?("#a")
     end
 
+    test "not a valid JSON-pointer (URI Fragment Identifier with percent-encoded leading slash)" do
+      refute ExJSONPointer.valid_json_pointer?("#%2Ffoo")
+      refute ExJSONPointer.valid_json_pointer?("#%2ffoo")
+    end
+
     test "not a valid JSON-pointer (some escaped, but not all) #1" do
       refute ExJSONPointer.valid_json_pointer?("/~0~")
     end

@@ -390,4 +390,41 @@ defmodule ExJSONPointerBatchTest do
     assert length(actual) == length(pointers)
     assert Enum.frequencies_by(actual, &elem(&1, 0)) == Enum.frequencies(pointers)
   end
+
+  test "batch_resolve/2 and batch_resolve_reduce/4 support percent-encoded leading slashes" do
+    doc = %{
+      "$defs" => %{
+        "value" => 42,
+        "%2F" => "single-pass",
+        "x#" => %{"const" => 1}
+      }
+    }
+
+    pointers = [
+      "#%2F$defs/value",
+      "#%2f$defs%2F%252F",
+      "#%2F$defs/x%23",
+      "#/$defs/value",
+      "#%252F",
+      "#%2F$defs#bad"
+    ]
+
+    expected = %{
+      "#%2F$defs/value" => {:ok, 42},
+      "#%2f$defs%2F%252F" => {:ok, "single-pass"},
+      "#%2F$defs/x%23" => {:ok, %{"const" => 1}},
+      "#/$defs/value" => {:ok, 42},
+      "#%252F" => {:error, "invalid JSON pointer syntax"},
+      "#%2F$defs#bad" => {:error, "invalid JSON pointer syntax"}
+    }
+
+    assert ExJSONPointer.batch_resolve(doc, pointers) == expected
+
+    reduced =
+      ExJSONPointer.batch_resolve_reduce(doc, pointers, %{}, fn pointer, result, acc ->
+        Map.put(acc, pointer, result)
+      end)
+
+    assert reduced == expected
+  end
 end

@@ -152,6 +152,36 @@ defmodule ExJSONPointerTest do
       assert ExJSONPointer.resolve(@nesting_data, "#/a/b2/c2/0/d2-1/2") == {:ok, 6}
       assert ExJSONPointer.resolve(@nesting_data, "#/a/b2/c2/1/d2-2") == {:ok, "7"}
     end
+
+    test "percent-encoded leading slash (#%2F and #%2f)" do
+      doc = %{
+        "" => %{"" => "nested empty"},
+        "$defs" => %{
+          "value" => 42,
+          "%2F" => "single-pass",
+          "x#" => %{"const" => 1}
+        },
+        "a+b" => 1,
+        "a b" => 2,
+        "a/b" => %{"~1" => "escaped"}
+      }
+
+      # `%2F` / `%2f` is the URI percent-encoded `/` character
+      assert ExJSONPointer.resolve(doc, "#%2F$defs/value") == {:ok, 42}
+      assert ExJSONPointer.resolve(doc, "#%2f$defs/value") == {:ok, 42}
+      assert ExJSONPointer.resolve(doc, "#%2F$defs%2Fvalue") == {:ok, 42}
+      assert ExJSONPointer.resolve(doc, "#%2f$defs%2F%252F") == {:ok, "single-pass"}
+      assert ExJSONPointer.resolve(doc, "#%2F$defs/x%23") == {:ok, %{"const" => 1}}
+      assert ExJSONPointer.resolve(doc, "#%2F") == {:ok, %{"" => "nested empty"}}
+      assert ExJSONPointer.resolve(doc, "#%2f") == {:ok, %{"" => "nested empty"}}
+      assert ExJSONPointer.resolve(doc, "#%2F%2F") == {:ok, "nested empty"}
+      assert ExJSONPointer.resolve(doc, "#%2Fa+b") == {:ok, 1}
+      assert ExJSONPointer.resolve(doc, "#%2Fa~1b/~01") == {:ok, "escaped"}
+
+      assert ExJSONPointer.resolve(doc, "#%252F") == {:error, "invalid JSON pointer syntax"}
+      assert ExJSONPointer.resolve(doc, "#%2F$defs#bad") == {:error, "invalid JSON pointer syntax"}
+      assert ExJSONPointer.resolve(doc, "#%2F雪") == {:error, "invalid JSON pointer syntax"}
+    end
   end
 
   describe "compiled pointers" do
@@ -190,6 +220,8 @@ defmodule ExJSONPointerTest do
             {"#/%23", {:ok, 9}},
             {"/$defs/x#", {:ok, %{"const" => 1}}},
             {"#/$defs/x%23", {:ok, %{"const" => 1}}},
+            {"#%2F$defs/x%23", {:ok, %{"const" => 1}}},
+            {"#%2f$defs%2Fx%23", {:ok, %{"const" => 1}}},
             {"/a#/b#", {:ok, 2}},
             {"#/a%23/b%23", {:ok, 2}},
             {"/items/1#", {:error, "not found"}},
@@ -203,6 +235,8 @@ defmodule ExJSONPointerTest do
     test "rejects the same invalid surface syntax as resolve/2" do
       assert ExJSONPointer.compile("plain") == {:error, "invalid JSON pointer syntax"}
       assert ExJSONPointer.compile("#items/0") == {:error, "invalid JSON pointer syntax"}
+      assert ExJSONPointer.compile("#%252F") == {:error, "invalid JSON pointer syntax"}
+      assert ExJSONPointer.compile("#%2Fitems#bad") == {:error, "invalid JSON pointer syntax"}
     end
   end
 
@@ -215,6 +249,11 @@ defmodule ExJSONPointerTest do
       assert ExJSONPointer.decode_path("/a~1b/m~0n") == {:ok, ["a/b", "m~n"]}
       assert ExJSONPointer.decode_path("#/c%25d/%20") == {:ok, ["c%d", " "]}
       assert ExJSONPointer.decode_path("#/a+b") == {:ok, ["a+b"]}
+      assert ExJSONPointer.decode_path("#%2F$defs/value") == {:ok, ["$defs", "value"]}
+      assert ExJSONPointer.decode_path("#%2f$defs%2F%252F") == {:ok, ["$defs", "%2F"]}
+      assert ExJSONPointer.decode_path("#%2F$defs/x%23") == {:ok, ["$defs", "x#"]}
+      assert ExJSONPointer.decode_path("#%2F") == {:ok, [""]}
+      assert ExJSONPointer.decode_path("#%2f") == {:ok, [""]}
     end
 
     test "returns an error for invalid syntax" do
@@ -222,6 +261,9 @@ defmodule ExJSONPointerTest do
       assert ExJSONPointer.decode_path("#foo") == {:error, "invalid JSON pointer syntax"}
       assert ExJSONPointer.decode_path("/foo/~2") == {:error, "invalid JSON pointer syntax"}
       assert ExJSONPointer.decode_path("#/foo/~2") == {:error, "invalid JSON pointer syntax"}
+      assert ExJSONPointer.decode_path("#%2Ffoo/~2") == {:error, "invalid JSON pointer syntax"}
+      assert ExJSONPointer.decode_path("#%252F") == {:error, "invalid JSON pointer syntax"}
+      assert ExJSONPointer.decode_path("#%2Ffoo#bar") == {:error, "invalid JSON pointer syntax"}
     end
   end
 
