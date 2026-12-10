@@ -185,10 +185,6 @@ defmodule ExJSONPointer.RFC6901 do
 
   def process(value, []), do: {:ok, value}
 
-  def process(document, [ref_token]) when is_list(document) or is_map(document) do
-    value_to_token(document, ref_token)
-  end
-
   def process(document, [ref_token | rest]) when is_map(document) do
     key = unescape(ref_token)
 
@@ -223,29 +219,7 @@ defmodule ExJSONPointer.RFC6901 do
     end
   end
 
-  def value_to_token(document, "") when is_map(document), do: find_value_by_token(document, "")
-
-  def value_to_token(document, token) when is_map(document) do
-    if :binary.last(token) == ?# do
-      token = binary_part(token, 0, byte_size(token) - 1)
-      find_value_by_token(document, token, true)
-    else
-      find_value_by_token(document, token)
-    end
-  end
-
-  def value_to_token(document, "") when is_list(document), do: find_value_by_index(document, "")
-
-  def value_to_token(document, token) when is_list(document) do
-    if :binary.last(token) == ?# do
-      token = binary_part(token, 0, byte_size(token) - 1)
-      find_value_by_index(document, token, true)
-    else
-      find_value_by_index(document, token)
-    end
-  end
-
-  def value_to_token(_, _), do: @error_not_found
+  def value_to_token(document, token), do: fetch_child(document, token)
 
   def fetch_child(document, token) when is_map(document) do
     case Map.fetch(document, unescape(token)) do
@@ -269,23 +243,6 @@ defmodule ExJSONPointer.RFC6901 do
     case Integer.parse(token) do
       {index, ""} -> {:ok, index}
       _ -> :error
-    end
-  end
-
-  defp find_value_by_index(document, token, return_index \\ false) do
-    with {:ok, index} <- parse_index(token),
-         {:ok, value} <- Enum.fetch(document, index) do
-      if return_index, do: {:ok, index}, else: {:ok, value}
-    else
-      _ -> @error_not_found
-    end
-  end
-
-  defp find_value_by_token(document, token, return_token \\ false) do
-    case Map.fetch(document, unescape(token)) do
-      {:ok, _value} when return_token -> {:ok, token}
-      {:ok, value} -> {:ok, value}
-      :error -> @error_not_found
     end
   end
 

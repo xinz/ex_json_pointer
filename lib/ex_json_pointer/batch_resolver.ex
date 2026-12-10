@@ -8,8 +8,7 @@ defmodule ExJSONPointer.BatchResolver do
       fetch_child: 2,
       process: 2,
       split_json_pointer: 1,
-      split_json_pointer: 2,
-      value_to_token: 2
+      split_json_pointer: 2
     ]
 
   @error_not_found {:error, "not found"}
@@ -100,7 +99,7 @@ defmodule ExJSONPointer.BatchResolver do
         {reduce_fun.(pointer, error, acc), groups, total + 1}
 
       [first] ->
-        result = value_to_token(document, first)
+        result = fetch_child(document, first)
         {reduce_fun.(pointer, result, acc), groups, total + 1}
 
       [first | rest] ->
@@ -206,7 +205,7 @@ defmodule ExJSONPointer.BatchResolver do
          {acc, groups},
          reduce_fun
        ) do
-    acc = reduce_fun.(pointer, value_to_token(document, next), acc)
+    acc = reduce_fun.(pointer, fetch_child(document, next), acc)
     batch_partition_direct(document, rest, {acc, groups}, reduce_fun)
   end
 

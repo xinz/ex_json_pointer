@@ -60,7 +60,8 @@ defmodule ExJSONPointer.RelativeTest do
     assert ExJSONPointer.Relative.resolve(@data2, "/features/1/url", "2#") == {:ok, "features"}
     assert ExJSONPointer.Relative.resolve(@data2, "/features/1/url", "2/0") == {:ok, "easy to use"}
     assert ExJSONPointer.Relative.resolve(@data2, "/features/1/url", "1-1") == {:ok, "easy to use"}
-    assert ExJSONPointer.Relative.resolve(@data2, "/features/1/url", "2/0#") == {:ok, 0}
+    assert ExJSONPointer.Relative.resolve(@data2, "/features/1/url", "1-1#") == {:ok, 0}
+    assert ExJSONPointer.Relative.resolve(@data2, "/features/1/url", "2/0#") == {:error, "not found"}
     assert ExJSONPointer.Relative.resolve(@data2, "/features/1/url", "3") == {:ok, @data2}
     assert ExJSONPointer.Relative.resolve(@data2, "/features/1/url", "3/price") == {:ok, 10.5}
     assert ExJSONPointer.Relative.resolve(@data2, "/features/1/url", "3/info/onStock") == {:ok, true}
@@ -89,5 +90,15 @@ defmodule ExJSONPointer.RelativeTest do
 
     assert ExJSONPointer.Relative.resolve(document, "/items/0", "invalid") ==
              {:error, "invalid relative JSON pointer syntax"}
+  end
+
+  test "preserves relative # key/index lookup while treating # literally after /" do
+    assert ExJSONPointer.resolve(%{"k" => 0, "k#" => 7}, "/k", "0#") == {:ok, "k"}
+    assert ExJSONPointer.resolve(%{"k" => 0, "k#" => 7}, "/k#", "0#") == {:ok, "k#"}
+    assert ExJSONPointer.resolve(["a", "b"], "/1", "0#") == {:ok, 1}
+    assert ExJSONPointer.resolve(["a", "b"], "/1", "0-1#") == {:ok, 0}
+    assert ExJSONPointer.resolve(%{"a" => %{"k" => 0, "k#" => 7}}, "/a/k", "1/k#") == {:ok, 7}
+    assert ExJSONPointer.resolve(%{"a" => %{"#" => 9}}, "/a", "0/#") == {:ok, 9}
+    assert ExJSONPointer.resolve(%{"a" => %{"k" => 0, "#" => 9}}, "/a/k", "1/#") == {:ok, 9}
   end
 end

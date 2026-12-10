@@ -49,5 +49,11 @@ defmodule ExJSONPointerValidRelativeJsonPointerTest do
     test "multi-digit integer prefix" do
       assert ExJSONPointer.valid_relative_json_pointer?("120/foo/bar")
     end
+
+    test "downward JSON Pointer referencing literal # keys" do
+      assert ExJSONPointer.valid_relative_json_pointer?("0/#")
+      assert ExJSONPointer.valid_relative_json_pointer?("0/foo#")
+      assert ExJSONPointer.valid_relative_json_pointer?("1/$defs/x#")
+    end
   end
 end

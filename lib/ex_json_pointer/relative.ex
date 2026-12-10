@@ -43,7 +43,7 @@ defmodule ExJSONPointer.Relative do
   end
 
   defp parse_relative_json_pointer(pointer) do
-    relative_json_pointer_regex = ~r/^(0|[1-9][0-9]*)([+-](?:0|[1-9][0-9]*))?(?:(\/(?:[^#].*)?)|(#))?$/
+    relative_json_pointer_regex = ~r/^(0|[1-9][0-9]*)([+-](?:0|[1-9][0-9]*))?(?:(\/.*)|(#))?$/
     case Regex.run(relative_json_pointer_regex, pointer, capture: :all_but_first) do
       nil ->
         @error_syntax

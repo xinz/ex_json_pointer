@@ -251,7 +251,7 @@ iex> doc = %{
 ...> }
 iex> ExJSONPointer.batch_resolve_reduce(
 ...>   doc,
-...>   ["/items/0/name", "/items/1/name", "/items/2/name", "/items/1#"],
+...>   ["/items/0/name", "/items/1/name", "/items/2/name", "/items/1"],
 ...>   0,
 ...>   fn _pointer, result, acc ->
 ...>     case result do
