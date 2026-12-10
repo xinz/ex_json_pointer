@@ -4,83 +4,65 @@
 
 <!-- MDOC !-->
 
-An Elixir implementation of [RFC 6901](https://www.rfc-editor.org/rfc/rfc6901.html) JSON Pointer for locating specific values within JSON documents, and also supports [Relative JSON Pointer](https://datatracker.ietf.org/doc/html/draft-bhutton-relative-json-pointer-00) of the JSON Schema Specification draft-2020-12.
+An Elixir implementation of [RFC 6901](https://datatracker.ietf.org/doc/html/rfc6901) JSON Pointer for locating specific values within JSON documents, with support for [Relative JSON Pointer](https://datatracker.ietf.org/doc/html/draft-hha-relative-json-pointer-00).
 
 ## Usage
 
-The JSON pointer string syntax can be represented as a JSON string:
+A JSON Pointer can be written as a JSON string representation:
 
 ```elixir
 iex> ExJSONPointer.resolve(%{"a" => %{"b" => %{"c" => "hello"}}}, "/a/b/c")
 {:ok, "hello"}
 
-iex> ExJSONPointer.resolve(%{"a" => %{"b" => %{"c" => "hello"}}}, "/a/b")
-{:ok, %{"c" => "hello"}}
-
-iex> ExJSONPointer.resolve(%{"a" => %{"b" => %{"c" => [1, 2, 3]}}}, "/a/b/c")
-{:ok, [1, 2, 3]}
-
 iex> ExJSONPointer.resolve(%{"a" => %{"b" => %{"c" => [1, 2, 3]}}}, "/a/b/c/2")
-{:ok, 3}
-
-iex> ExJSONPointer.resolve(%{"a" => [%{"b" => %{"c" => [1, 2]}}, 2, 3]}, "/a/2")
 {:ok, 3}
 
 iex> ExJSONPointer.resolve(%{"a" => [%{"b" => %{"c" => [1, 2]}}, 2, 3]}, "/a/0/b/c/1")
 {:ok, 2}
+
+iex> ExJSONPointer.resolve(%{"k" => 0, "k#" => 7}, "/k#")
+{:ok, 7}
 ```
 
-or a URI fragment identifier:
+or as a URI fragment identifier representation:
 
 ```elixir
 iex> ExJSONPointer.resolve(%{"a" => %{"b" => %{"c" => "hello"}}}, "#/a/b/c")
 {:ok, "hello"}
 
-iex> ExJSONPointer.resolve(%{"a" => %{"b" => %{"c" => "hello"}}}, "#/a/b")
-{:ok, %{"c" => "hello"}}
-
-iex> ExJSONPointer.resolve(%{"a" => %{"b" => %{"c" => [1, 2, 3]}}}, "#/a/b/c")
-{:ok, [1, 2, 3]}
-
-iex> ExJSONPointer.resolve(%{"a" => %{"b" => %{"c" => [1, 2, 3]}}}, "#/a/b/c/2")
-{:ok, 3}
-
-iex> ExJSONPointer.resolve(%{"a" => [%{"b" => %{"c" => [1, 2]}}, 2, 3]}, "#/a/2")
-{:ok, 3}
-
-iex> ExJSONPointer.resolve(%{"a" => [%{"b" => %{"c" => [1, 2]}}, 2, 3]}, "#/a/0/b/c/1")
-{:ok, 2}
-
 iex> ExJSONPointer.resolve(%{"a+b" => 1, "a b" => 2}, "#/a+b")
 {:ok, 1}
+
+iex> ExJSONPointer.resolve(%{"k" => 0, "k#" => 7}, "#/k%23")
+{:ok, 7}
+
+iex> ExJSONPointer.resolve(%{"$defs" => %{"%2F" => "single-pass"}}, "#%2f$defs%2F%252F")
+{:ok, "single-pass"}
 ```
 
-URI fragment pointers follow URI fragment decoding semantics. For example, `+` remains `+` and is not treated as a space.
+URI fragment pointers follow RFC 6901 §6 single-pass URI fragment decoding semantics:
+- `+` remains `+` (not treated as a space).
+- Percent-encoded leading slashes (`#%2F...` and `#%2f...`) are supported without double-decoding sequences such as `%252F`.
+- `#` inside reference tokens is treated literally (`"/k#"` or `"#/k%23"`). For key/index lookup, use Relative JSON Pointer (`ExJSONPointer.resolve/3` with `"0#"`).
 
-If the existing JSON pointer points to a `nil` value, then it will return `{:ok, nil}` in this case.
+When a pointer references a `nil` value, `resolve/2` returns `{:ok, nil}`:
 
 ```elixir
 iex> ExJSONPointer.resolve(%{"a" => %{"b" => nil}}, "/a/b")
 {:ok, nil}
 ```
 
-Some cases that a JSON pointer that references a nonexistent value:
+When a pointer references a nonexistent value:
 
 ```elixir
 iex> ExJSONPointer.resolve(%{"a" => %{"b" => %{"c" => "hello"}}}, "/a/b/d")
-{:error, "not found"}
-
-iex> ExJSONPointer.resolve(%{"a" => %{"b" => %{"c" => [1, 2, 3]}}}, "/a/b/c/4")
-{:error, "not found"}
-
-iex> ExJSONPointer.resolve(%{"a" => %{"b" => %{"c" => "hello"}}}, "#/a/b/d")
 {:error, "not found"}
 
 iex> ExJSONPointer.resolve(%{"a" => %{"b" => %{"c" => [1, 2, 3]}}}, "#/a/b/c/4")
 {:error, "not found"}
 ```
 
-Some cases that a JSON pointer has some empty reference tokens, and link a `$ref` [test case](https://github.com/json-schema-org/JSON-Schema-Test-Suite/blob/main/tests/draft2020-12/ref.json#L1023) from JSON Schema Test Suite(draft 2020-12) for reference.
+JSON pointers with empty reference tokens (see the JSON Schema Test Suite draft 2020-12 [`$ref` test case](https://github.com/json-schema-org/JSON-Schema-Test-Suite/blob/main/tests/draft2020-12/ref.json#L1023)):
 
 ```elixir
 iex> ExJSONPointer.resolve(%{"" => %{"" => 1}}, "/")
@@ -88,9 +70,6 @@ iex> ExJSONPointer.resolve(%{"" => %{"" => 1}}, "/")
 
 iex> ExJSONPointer.resolve(%{"" => %{"" => 1}}, "//")
 {:ok, 1}
-
-iex> ExJSONPointer.resolve(%{"" => %{"" => 1, "b" => %{"" => 2}}}, "//b")
-{:ok, %{"" => 2}}
 
 iex> ExJSONPointer.resolve(%{"" => %{"" => 1, "b" => %{"" => 2}}}, "//b/")
 {:ok, 2}
@@ -102,15 +81,14 @@ iex> ExJSONPointer.resolve(%{"" => %{"" => 1, "b" => %{"" => 2}}}, "//b///")
 Invalid JSON pointer syntax:
 
 ```elixir
-iex> ExJSONPointer.resolve(%{"a" =>%{"b" => %{"c" => [1, 2, 3]}}}, "a/b")
+iex> ExJSONPointer.resolve(%{"a" => %{"b" => %{"c" => [1, 2, 3]}}}, "a/b")
 {:error, "invalid JSON pointer syntax"}
 
-iex> ExJSONPointer.resolve(%{"a" =>%{"b" => %{"c" => [1, 2, 3]}}}, "##/a")
+iex> ExJSONPointer.resolve(%{"a" => %{"b" => %{"c" => [1, 2, 3]}}}, "##/a")
 {:error, "invalid JSON pointer syntax"}
 
-iex> ExJSONPointer.resolve(%{"a" =>%{"b" => %{"c" => [1, 2, 3]}}}, "#a")
+iex> ExJSONPointer.resolve(%{"a" => %{"b" => %{"c" => [1, 2, 3]}}}, "#a")
 {:error, "invalid JSON pointer syntax"}
-
 ```
 
 ## Compiled pointers
@@ -130,10 +108,13 @@ For one-off lookups, `resolve/2` remains the simpler choice. Compiled pointers p
 
 ## Path encode/decode helpers
 
-Use `decode_path/1` when you want to convert a JSON Pointer string into a tokenized path. Use `encode_path/2` to encode tokens back into a pointer string, its `opts` argument defaults to `[format: "json_string"]`.
+Use `decode_path/1` to convert a JSON Pointer string (JSON string or URI fragment representation, including `#%2F` / `#%2f`) into a list of decoded string tokens, and `encode_path/2` to encode tokens back into a pointer string (`format: "json_string" | "uri_fragment"`, defaulting to `[format: "json_string"]`):
 
 ```elixir
 iex> ExJSONPointer.decode_path("#/$defs/name")
+{:ok, ["$defs", "name"]}
+
+iex> ExJSONPointer.decode_path("#%2F$defs/name")
 {:ok, ["$defs", "name"]}
 
 iex> ExJSONPointer.decode_path("/items/0")
@@ -145,20 +126,15 @@ iex> ExJSONPointer.decode_path("#")
 iex> ExJSONPointer.encode_path(["a/b", "c~d", 0])
 "/a~1b/c~0d/0"
 
-iex> ExJSONPointer.encode_path(["a/b", "c~d", 0], format: "json_string")
-"/a~1b/c~0d/0"
-
 iex> ExJSONPointer.encode_path(["$defs", "name"], format: "uri_fragment")
 "#/$defs/name"
 
-iex> ExJSONPointer.encode_path(["a b", "c%d"], format: "uri_fragment")
-"#/a%20b/c%25d"
+iex> ExJSONPointer.encode_path(["a b", "c%d", "x#"], format: "uri_fragment")
+"#/a%20b/c%25d/x%23"
 
 iex> ExJSONPointer.encode_path([], format: "uri_fragment")
 "#"
 ```
-
-`decode_path/1` accepts both the JSON string and URI fragment identifier representations. `encode_path/2` supports `format: "json_string" | "uri_fragment"` and defaults to `[format: "json_string"]`.
 
 ## Traversal with an accumulator
 
@@ -174,15 +150,13 @@ iex> ExJSONPointer.resolve_while(document, path, 0, callback)
 {42, 2}
 ```
 
-Decoded tokens are used literally and passed unchanged to the callback: no URI decoding or JSON Pointer unescaping is performed again. Numeric-looking map keys remain strings; indices are interpreted only when traversing arrays. The root paths `[]`, `""`, and `"#"` return `{document, acc}` without invoking the callback.
+Decoded tokens are used literally and passed unchanged to the callback without re-decoding or unescaping. Numeric-looking map keys remain strings; indices are interpreted only when traversing arrays. The root paths `[]`, `""`, and `"#"` return `{document, acc}` without invoking the callback.
 
 The callback can continue with `{:cont, {value, acc}}` or stop immediately with `{:halt, result}`. Missing targets return `{:error, "not found"}`.
 
 ## Batch Resolve
 
-When you need to resolve multiple JSON pointers against the same document, you can use `batch_resolve/2`.
-
-This is especially useful when several pointers share common prefixes, because the implementation can reuse part of the traversal work internally. For sparse pointer sets with little shared structure, it will fall back to resolving pointers individually.
+Use `batch_resolve/2` when resolving multiple JSON pointers against the same document. When pointers share common prefixes, traversal work is reused internally; for sparse pointer sets, it falls back to individual resolution:
 
 ```elixir
 iex> doc = %{
@@ -201,7 +175,7 @@ iex> ExJSONPointer.batch_resolve(doc, ["/users/1/profile/name", "/users/1/profil
 }
 ```
 
-It also reports errors per pointer in the returned map:
+Errors are reported per pointer in the returned map:
 
 ```elixir
 iex> ExJSONPointer.batch_resolve(%{"foo" => "bar"}, ["", "#", "foo", "/missing"])
@@ -213,7 +187,7 @@ iex> ExJSONPointer.batch_resolve(%{"foo" => "bar"}, ["", "#", "foo", "/missing"]
 }
 ```
 
-If you do not need the full `%{pointer => result}` map, you can use `batch_resolve_reduce/4` to reduce results directly into your own accumulator. This can be a better fit when you want to count matches, collect only successful values, or stream results into a custom structure while avoiding an additional result map allocation.
+When you want to aggregate or filter results directly into a custom accumulator without materializing the full `%{pointer => result}` map, use `batch_resolve_reduce/4`:
 
 ```elixir
 iex> doc = %{
@@ -240,64 +214,51 @@ iex> ExJSONPointer.batch_resolve_reduce(
 }
 ```
 
-You can also use it for lightweight aggregations when you only care about derived information:
-
-```elixir
-iex> doc = %{
-...>   "items" => [
-...>     %{"name" => "first"},
-...>     %{"name" => "second"}
-...>   ]
-...> }
-iex> ExJSONPointer.batch_resolve_reduce(
-...>   doc,
-...>   ["/items/0/name", "/items/1/name", "/items/2/name", "/items/1"],
-...>   0,
-...>   fn _pointer, result, acc ->
-...>     case result do
-...>       {:ok, _value} -> acc + 1
-...>       {:error, _reason} -> acc
-...>     end
-...>   end
-...> )
-3
-```
-
-Use `batch_resolve/2` when you want the complete result map. Use `batch_resolve_reduce/4` when you want to process each result immediately into a custom accumulator.
-
 ## Relative JSON Pointer
 
-This library also supports [Relative JSON Pointer](https://datatracker.ietf.org/doc/html/draft-bhutton-relative-json-pointer-00) of the JSON Schema Specification draft-2020-12 which allows you to reference values relative to a specific location within a JSON document.
+This library also supports [Relative JSON Pointer](https://datatracker.ietf.org/doc/html/draft-hha-relative-json-pointer-00), allowing references relative to a specific starting location within a JSON document.
 
 A relative JSON pointer consists of:
-- A non-negative integer (prefix) that indicates how many levels up to traverse
-- An optional index manipulation (+N or -N) for array elements
-- An optional JSON pointer to navigate from the referenced location
+- A non-negative integer (prefix) indicating how many levels up to traverse
+- An optional index manipulation (`+N` or `-N`) for array elements
+- An optional JSON pointer to navigate downward from the referenced location, or `#` to retrieve the key or array index of the referenced value
 
 ```elixir
-# Sample data
 iex> data = %{"foo" => ["bar", "baz"], "highly" => %{"nested" => %{"objects" => true}}}
-iex> ExJSONPointer.resolve(data, "/foo/1", "0") # Get the current value (0 levels up)
+iex> ExJSONPointer.resolve(data, "/foo/1", "0") # current value (0 levels up)
 {:ok, "baz"}
-# Get the parent array and access its first element (1 level up, then to index 0)
-iex> ExJSONPointer.resolve(data, "/foo/1", "1/0")
+iex> ExJSONPointer.resolve(data, "/foo/1", "1/0") # parent array, index 0
 {:ok, "bar"}
-# Get the previous element in the array (current level, index - 1)
-iex> ExJSONPointer.resolve(data, "/foo/1", "0-1")
+iex> ExJSONPointer.resolve(data, "/foo/1", "0-1") # previous element in array
 {:ok, "bar"}
-# Go up to the root and access a nested property
-iex> ExJSONPointer.resolve(data, "/foo/1", "2/highly/nested/objects")
+iex> ExJSONPointer.resolve(data, "/foo/1", "2/highly/nested/objects") # root, then downward
 {:ok, true}
-# Get the index of the current element in its array
-iex> ExJSONPointer.resolve(data, "/foo/1", "0#")
+iex> ExJSONPointer.resolve(data, "/foo/1", "0#") # index of current array element
 {:ok, 1}
 
-# Get the key name of a property in an object
 iex> data2 = %{"features" => [%{"name" => "environment friendly", "url" => "http://example.com"}]}
 iex> ExJSONPointer.resolve(data2, "/features/0/url", "1/name")
 {:ok, "environment friendly"}
-iex> ExJSONPointer.resolve(data2, "/features/0/url", "2#")
+iex> ExJSONPointer.resolve(data2, "/features/0/url", "2#") # key name of ancestor property
 {:ok, "features"}
+```
+
+## Validation
+
+Use `valid_json_pointer?/1` (RFC 6901 §5 JSON string representation) and `valid_relative_json_pointer?/1` to validate pointer syntax:
+
+```elixir
+iex> ExJSONPointer.valid_json_pointer?("/foo/bar~0/baz~1")
+true
+
+iex> ExJSONPointer.valid_json_pointer?("#/foo")
+false
+
+iex> ExJSONPointer.valid_relative_json_pointer?("0#")
+true
+
+iex> ExJSONPointer.valid_relative_json_pointer?("0##")
+false
 ```
 
 Please see the test cases for more examples.

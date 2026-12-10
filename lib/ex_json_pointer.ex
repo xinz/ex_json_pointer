@@ -5,14 +5,14 @@ defmodule ExJSONPointer do
              |> Enum.fetch!(1)
 
   @typedoc """
-  The JSON document to be processed, must be a map.
+  The JSON document to be processed (a map or a list).
   """
   @type document :: map() | list()
 
   @typedoc """
-  The JSON Pointer string that follows RFC 6901 specification.
-  Can be either a JSON String Representation (starting with '/') or
-  a URI Fragment Identifier Representation (starting with '#').
+  The JSON Pointer string following RFC 6901.
+  Can be either a JSON String Representation (`""` or starting with `"/"`) or
+  a URI Fragment Identifier Representation (`"#"`, `"#/..."`, or `"#%2F..."` / `"#%2f..."`).
   """
   @type pointer :: String.t()
 
@@ -48,17 +48,21 @@ defmodule ExJSONPointer do
   @doc """
   Resolves a value from a JSON document using a JSON Pointer.
 
-  Implements [RFC 6901](https://tools.ietf.org/html/rfc6901).
+  Implements [RFC 6901](https://datatracker.ietf.org/doc/html/rfc6901).
 
   The pointer can be either:
   - An empty string `""` or `"#"` to reference the whole document.
   - A JSON String Representation starting with `/`.
-  - A URI Fragment Identifier Representation starting with `#`.
+  - A URI Fragment Identifier Representation starting with `#/` (or a percent-encoded leading slash `#%2F` / `#%2f`).
+
+  In RFC 6901 resolution, `#` inside reference tokens is treated literally (and percent-encoded as `%23` in URI fragments). Use `resolve/3` with `"0#"` for Relative JSON Pointer key/index lookup.
 
   ## Examples
 
       iex> doc = %{"foo" => %{"bar" => "baz"}}
       iex> ExJSONPointer.resolve(doc, "/foo/bar")
+      {:ok, "baz"}
+      iex> ExJSONPointer.resolve(doc, "#%2Ffoo/bar")
       {:ok, "baz"}
       iex> ExJSONPointer.resolve(doc, "/foo/baz")
       {:error, "not found"}
@@ -222,7 +226,7 @@ defmodule ExJSONPointer do
   @doc """
   Resolves a relative JSON pointer starting from a specific location within a JSON document.
 
-  Implements the Relative JSON Pointer specification (e.g. [draft-handrews-relative-json-pointer-01](https://tools.ietf.org/html/draft-handrews-relative-json-pointer-01)).
+  Implements the Relative JSON Pointer specification ([draft-hha-relative-json-pointer-00](https://datatracker.ietf.org/doc/html/draft-hha-relative-json-pointer-00)).
 
   A relative JSON pointer consists of:
   - A non-negative integer (prefix) indicating how many levels up to traverse.
@@ -324,13 +328,16 @@ defmodule ExJSONPointer do
   This helper accepts both JSON Pointer surface syntaxes supported by the library:
 
   - the JSON string representation (`""`, `"/..."`)
-  - the URI fragment identifier representation (`"#"`, `"#/..."`)
+  - the URI fragment identifier representation (`"#"`, `"#/..."`, or `"#%2F..."` / `"#%2f..."`)
 
   Decoded reference tokens are always returned as strings.
 
   ## Examples
 
       iex> ExJSONPointer.decode_path("#/$defs/name")
+      {:ok, ["$defs", "name"]}
+
+      iex> ExJSONPointer.decode_path("#%2F$defs/name")
       {:ok, ["$defs", "name"]}
 
       iex> ExJSONPointer.decode_path("/items/0")
