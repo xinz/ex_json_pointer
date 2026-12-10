@@ -36,9 +36,9 @@ defmodule ExJSONPointer.Relative do
   end
 
   defp preserve_start_error_precedence(document, start_json_pointer, relative_error) do
-    case ExJSONPointer.RFC6901.relative_context(document, start_json_pointer, 0) do
+    case ExJSONPointer.RFC6901.resolve(document, start_json_pointer) do
       {:error, _} = start_error -> start_error
-      {:ok, _start, _target, _parent} -> relative_error
+      {:ok, _start} -> relative_error
     end
   end
 
@@ -67,28 +67,33 @@ defmodule ExJSONPointer.Relative do
 
   defp resolve_from_context({:error, _} = error, _relative), do: error
 
-  defp resolve_from_context({:ok, _start, target, parent}, {_prefix, nil, suffix}) do
-    resolve_target(target, parent, suffix)
+  defp resolve_from_context({:ok, context}, {_prefix, nil, suffix}) do
+    resolve_target(context, suffix)
   end
 
-  defp resolve_from_context({:ok, _start, _target, parent}, {_prefix, index_delta, suffix}) do
-    resolve_adjusted_target(parent, index_delta, suffix)
+  defp resolve_from_context({:ok, context}, {_prefix, index_delta, suffix}) do
+    resolve_adjusted_target(context, index_delta, suffix)
   end
 
-  defp resolve_target({:ok, value}, _parent, :value), do: {:ok, value}
+  defp resolve_target({:node, value, _parent, _ref_token}, :value), do: {:ok, value}
+  defp resolve_target({:root, value}, :value), do: {:ok, value}
 
-  defp resolve_target({:ok, value}, _parent, {:pointer, pointer}) do
+  defp resolve_target({:node, value, _parent, _ref_token}, {:pointer, pointer}) do
     resolve_down(value, pointer)
   end
 
-  defp resolve_target(_target, {:ok, parent, ref_token}, :hash) when is_list(parent) do
+  defp resolve_target({:root, value}, {:pointer, pointer}) do
+    resolve_down(value, pointer)
+  end
+
+  defp resolve_target({:node, _value, parent, ref_token}, :hash) when is_list(parent) do
     parse_index(ref_token)
   end
 
-  defp resolve_target(_target, {:ok, _parent, ref_token}, :hash), do: {:ok, ref_token}
-  defp resolve_target(_target, _parent, _suffix), do: @error_not_found
+  defp resolve_target({:node, _value, _parent, ref_token}, :hash), do: {:ok, ref_token}
+  defp resolve_target(_context, _suffix), do: @error_not_found
 
-  defp resolve_adjusted_target({:ok, parent, ref_token}, index_delta, suffix)
+  defp resolve_adjusted_target({:node, _value, parent, ref_token}, index_delta, suffix)
        when is_list(parent) do
     with {:ok, current_index} <- parse_index(ref_token),
          adjusted_index when adjusted_index >= 0 <- current_index + index_delta,
@@ -101,7 +106,7 @@ defmodule ExJSONPointer.Relative do
     end
   end
 
-  defp resolve_adjusted_target(_parent, _index_delta, _suffix), do: @error_syntax
+  defp resolve_adjusted_target(_context, _index_delta, _suffix), do: @error_syntax
 
   defp resolve_adjusted_value(_value, adjusted_index, :hash), do: {:ok, adjusted_index}
   defp resolve_adjusted_value(value, _adjusted_index, :value), do: {:ok, value}

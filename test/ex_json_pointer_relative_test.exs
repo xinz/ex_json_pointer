@@ -101,4 +101,16 @@ defmodule ExJSONPointer.RelativeTest do
     assert ExJSONPointer.resolve(%{"a" => %{"#" => 9}}, "/a", "0/#") == {:ok, 9}
     assert ExJSONPointer.resolve(%{"a" => %{"k" => 0, "#" => 9}}, "/a/k", "1/#") == {:ok, 9}
   end
+
+  test "validates full start path across root, out-of-bounds, and ancestor lookups" do
+    assert ExJSONPointer.Relative.resolve(@data2, "/missing", "1") == {:error, "not found"}
+    assert ExJSONPointer.Relative.resolve(@data2, "/missing", "2+1") == {:error, "not found"}
+    assert ExJSONPointer.Relative.resolve(@data2, "/features/1/missing", "2") == {:error, "not found"}
+
+    assert ExJSONPointer.Relative.resolve(@data2, "/price", "1+1") ==
+             {:error, "invalid relative JSON pointer syntax"}
+
+    assert ExJSONPointer.Relative.resolve(@data2, "/price", "2+1") ==
+             {:error, "invalid relative JSON pointer syntax"}
+  end
 end
