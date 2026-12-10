@@ -6,6 +6,12 @@ defmodule ExJSONPointer.RFC6901 do
   @error_not_found {:error, "not found"}
   @error_invalid_syntax {:error, "invalid JSON pointer syntax"}
 
+  defguardp is_uri_fragment_pointer(pointer)
+            when is_binary(pointer) and
+                   ((byte_size(pointer) >= 2 and binary_part(pointer, 0, 2) == "#/") or
+                      (byte_size(pointer) >= 4 and
+                         binary_part(pointer, 0, 4) in ["#%2F", "#%2f"]))
+
   def resolve(document, ""), do: {:ok, document}
   def resolve(document, "#"), do: {:ok, document}
 
@@ -47,6 +53,18 @@ defmodule ExJSONPointer.RFC6901 do
   def decode_path("#"), do: {:ok, []}
 
   def decode_path("/" <> _ = pointer) do
+    decode_json_pointer_path(pointer)
+  end
+
+  def decode_path(pointer) when is_uri_fragment_pointer(pointer) do
+    with {:ok, decoded_pointer} <- decode_uri_fragment(pointer) do
+      decode_json_pointer_path(decoded_pointer)
+    end
+  end
+
+  def decode_path(_pointer), do: @error_invalid_syntax
+
+  defp decode_json_pointer_path(pointer) do
     if valid_json_pointer?(pointer) do
       {:ok,
        pointer
@@ -57,28 +75,6 @@ defmodule ExJSONPointer.RFC6901 do
       @error_invalid_syntax
     end
   end
-
-  def decode_path("#/" <> _ = pointer) do
-    case URI.new(pointer) do
-      {:ok, %URI{fragment: fragment}} ->
-        decoded_pointer = URI.decode(fragment)
-
-        if valid_json_pointer?(decoded_pointer) do
-          {:ok,
-           decoded_pointer
-           |> String.split("/")
-           |> remove_first_item_if_empty_str()
-           |> Enum.map(&unescape/1)}
-        else
-          @error_invalid_syntax
-        end
-
-      {:error, _} ->
-        @error_invalid_syntax
-    end
-  end
-
-  def decode_path(_pointer), do: @error_invalid_syntax
 
   def encode_path(tokens, opts \\ [format: "json_string"])
 
@@ -161,22 +157,11 @@ defmodule ExJSONPointer.RFC6901 do
   defp uri_fragment_char_unescaped?(?#), do: false
   defp uri_fragment_char_unescaped?(char), do: URI.char_unescaped?(char)
 
-  defp do_resolve(document, "/" <> _pointer_str = pointer) do
-    start_process(document, pointer)
-  end
-
-  defp do_resolve(document, "#/" <> _pointer_str = pointer) do
-    start_process(document, pointer)
-  end
-
-  defp do_resolve(_document, _pointer) do
-    @error_invalid_syntax
-  end
-
-  defp start_process(document, input) when is_binary(input) do
-    case split_json_pointer(input) do
+  defp do_resolve(document, pointer) when is_binary(pointer) do
+    case split_json_pointer(pointer) do
       {:error, _} = error ->
         error
+
       tokens ->
         process(document, tokens)
     end
@@ -314,22 +299,32 @@ defmodule ExJSONPointer.RFC6901 do
   def split_json_pointer(pointer, opts \\ [])
   def split_json_pointer("", _opts), do: []
   def split_json_pointer("#", _opts), do: []
+
   def split_json_pointer("/" <> _ = pointer, opts) do
     pointer |> String.split("/", opts) |> remove_first_item_if_empty_str()
   end
-  def split_json_pointer("#/" <> _ = pointer, opts) do
-    # URI Fragment Identifier Representation.
-    # Follow the syntax specified in [RFC-6901 Section 3], which consists of zero or more reference tokens,
-    # each prefixed with a forward slash character "/" (%x2F).
-    case URI.new(pointer) do
-      {:ok, uri} ->
-        uri.fragment |> URI.decode() |> String.split("/", opts) |> remove_first_item_if_empty_str()
 
-      {:error, _} ->
-        @error_invalid_syntax
+  def split_json_pointer(pointer, opts) when is_uri_fragment_pointer(pointer) do
+    # URI Fragment Identifier Representation.
+    # Follow the syntax specified in [RFC-6901 Section 3 & 6], which consists of zero or more
+    # reference tokens, each prefixed with a forward slash character "/" (%x2F / %2F / %2f).
+    case decode_uri_fragment(pointer) do
+      {:ok, decoded_pointer} ->
+        decoded_pointer |> String.split("/", opts) |> remove_first_item_if_empty_str()
+
+      {:error, _} = error ->
+        error
     end
   end
+
   def split_json_pointer(_pointer, _opts), do: @error_invalid_syntax
+
+  defp decode_uri_fragment(pointer) do
+    case URI.new(pointer) do
+      {:ok, %URI{fragment: fragment}} -> {:ok, URI.decode(fragment)}
+      {:error, _} -> @error_invalid_syntax
+    end
+  end
 
   defp remove_first_item_if_empty_str(["" | ref_tokens]), do: ref_tokens
   defp remove_first_item_if_empty_str(ref_tokens), do: ref_tokens

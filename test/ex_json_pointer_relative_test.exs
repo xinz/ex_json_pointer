@@ -113,4 +113,13 @@ defmodule ExJSONPointer.RelativeTest do
     assert ExJSONPointer.Relative.resolve(@data2, "/price", "2+1") ==
              {:error, "invalid relative JSON pointer syntax"}
   end
+
+  test "supports percent-encoded leading slash in URI fragment start pointers" do
+    doc = %{"$defs" => %{"value" => 42, "x#" => 7}}
+
+    assert ExJSONPointer.resolve(doc, "#%2F$defs/value", "0") == {:ok, 42}
+    assert ExJSONPointer.resolve(doc, "#%2f$defs%2Fvalue", "0#") == {:ok, "value"}
+    assert ExJSONPointer.resolve(doc, "#%2F$defs/x%23", "0#") == {:ok, "x#"}
+    assert ExJSONPointer.resolve(doc, "#%2F$defs/value", "1/x#") == {:ok, 7}
+  end
 end
