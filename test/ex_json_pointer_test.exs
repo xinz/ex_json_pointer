@@ -165,8 +165,16 @@ defmodule ExJSONPointerTest do
                {:ok, "bob"}
     end
 
-    test "preserves root, URI fragment, escaping, nil, and terminal hash semantics" do
-      document = %{"a+b" => %{"a/b" => nil}, "items" => [1, 2]}
+    test "preserves root, URI fragment, escaping, nil, and literal hash semantics" do
+      document = %{
+        "a+b" => %{"a/b" => nil},
+        "k" => 0,
+        "k#" => 7,
+        "#" => 9,
+        "$defs" => %{"x#" => %{"const" => 1}},
+        "a#" => %{"b#" => 2},
+        "items" => [1, 2]
+      }
 
       assert {:ok, root} = ExJSONPointer.compile("#")
       assert ExJSONPointer.resolve_compiled(document, root) == {:ok, document}
@@ -174,8 +182,22 @@ defmodule ExJSONPointerTest do
       assert {:ok, escaped} = ExJSONPointer.compile("#/a+b/a~1b")
       assert ExJSONPointer.resolve_compiled(document, escaped) == {:ok, nil}
 
-      assert {:ok, index} = ExJSONPointer.compile("/items/1#")
-      assert ExJSONPointer.resolve_compiled(document, index) == {:ok, 1}
+      for {source, expected} <- [
+            {"/k#", {:ok, 7}},
+            # `%23` is the URI percent-encoded `#` character
+            {"#/k%23", {:ok, 7}},
+            {"/#", {:ok, 9}},
+            {"#/%23", {:ok, 9}},
+            {"/$defs/x#", {:ok, %{"const" => 1}}},
+            {"#/$defs/x%23", {:ok, %{"const" => 1}}},
+            {"/a#/b#", {:ok, 2}},
+            {"#/a%23/b%23", {:ok, 2}},
+            {"/items/1#", {:error, "not found"}},
+            {"#/items/1%23", {:error, "not found"}}
+          ] do
+        assert {:ok, compiled} = ExJSONPointer.compile(source)
+        assert ExJSONPointer.resolve_compiled(document, compiled) == expected
+      end
     end
 
     test "rejects the same invalid surface syntax as resolve/2" do
@@ -353,15 +375,51 @@ defmodule ExJSONPointerTest do
     assert ref_tokens == ["nested", "highly"]
   end
 
-  test "fetch the key name or index of the item" do
-    data = ["a", "b", "c"]
-    assert ExJSONPointer.RFC6901.resolve(data, "/2#") == {:ok, 2}
-    assert ExJSONPointer.RFC6901.resolve(data, "/3#") == {:error, "not found"}
+  describe "literal hash characters in RFC 6901 resolution" do
+    test "resolves map keys containing literal # in final and intermediate tokens" do
+      doc = %{
+        "k" => 0,
+        "k#" => 7,
+        "#" => 9,
+        "$defs" => %{"x#" => %{"const" => 1}},
+        "a#" => %{"b#" => 2}
+      }
 
-    data = %{"a" => "b", "c" => %{"d" => ["1", 2, 3]}}
-    assert ExJSONPointer.RFC6901.resolve(data, "/c/d#") == {:ok, "d"}
-    assert ExJSONPointer.RFC6901.resolve(data, "/c/d/1#") == {:ok, 1}
-    assert ExJSONPointer.RFC6901.resolve(data, "/c/d/2#") == {:ok, 2}
-    assert ExJSONPointer.RFC6901.resolve(data, "/g#") == {:error, "not found"}
+      assert ExJSONPointer.resolve(doc, "/k#") == {:ok, 7}
+      assert ExJSONPointer.resolve(doc, "#/k%23") == {:ok, 7}
+      assert ExJSONPointer.resolve(doc, "/#") == {:ok, 9}
+      assert ExJSONPointer.resolve(doc, "#/%23") == {:ok, 9}
+      assert ExJSONPointer.resolve(doc, "/$defs/x#") == {:ok, %{"const" => 1}}
+      assert ExJSONPointer.resolve(doc, "#/$defs/x%23") == {:ok, %{"const" => 1}}
+      assert ExJSONPointer.resolve(doc, "/a#/b#") == {:ok, 2}
+      assert ExJSONPointer.resolve(doc, "#/a%23/b%23") == {:ok, 2}
+
+      assert ExJSONPointer.resolve(%{"missing" => 1}, "/missing#") == {:error, "not found"}
+      assert ExJSONPointer.resolve(%{"missing" => 1}, "#/missing%23") == {:error, "not found"}
+    end
+
+    test "does not interpret trailing # as an array index lookup" do
+      assert ExJSONPointer.resolve(["a", "b"], "/0#") == {:error, "not found"}
+      assert ExJSONPointer.resolve(["a", "b"], "#/0%23") == {:error, "not found"}
+      assert ExJSONPointer.resolve(["a", "b", "c"], "/2#") == {:error, "not found"}
+      assert ExJSONPointer.resolve(%{"c" => %{"d" => ["1", 2, 3]}}, "/c/d/1#") == {:error, "not found"}
+    end
+
+    test "round-trips keys containing # across encode_path, decode_path, resolve, compile, and batch_resolve" do
+      for key <- ["#", "k#", "a#b", "x~1#", "x~0#"],
+          format <- ["json_string", "uri_fragment"] do
+        val = {:value_for, key, format}
+        doc = %{key => val, "k" => :wrong, "x~1" => :wrong, "x~0" => :wrong}
+
+        pointer = ExJSONPointer.encode_path([key], format: format)
+        assert {:ok, [^key]} = ExJSONPointer.decode_path(pointer)
+        assert ExJSONPointer.resolve(doc, pointer) == {:ok, val}
+
+        assert {:ok, compiled} = ExJSONPointer.compile(pointer)
+        assert ExJSONPointer.resolve_compiled(doc, compiled) == {:ok, val}
+
+        assert ExJSONPointer.batch_resolve(doc, [pointer]) == %{pointer => {:ok, val}}
+      end
+    end
   end
 end

@@ -61,27 +61,49 @@ defmodule ExJSONPointerBatchTest do
            }
   end
 
-  test "batch_resolve/2 returns not found for missing descendants after terminal hash lookup" do
+  test "batch_resolve/2 treats trailing # in map keys literally" do
     doc = %{
       "users" => %{
         "1" => %{
-          "profile" => %{"name" => "alice"}
+          "profile" => %{"name" => "alice"},
+          "profile#" => %{"name" => "alice-hash"}
         }
-      }
+      },
+      "k" => 0,
+      "k#" => 7,
+      "#" => 9,
+      "$defs" => %{"x#" => %{"const" => 1}},
+      "a#" => %{"b#" => 2}
     }
 
     assert ExJSONPointer.batch_resolve(doc, [
              "/users/1/profile#",
              "/users/1/profile#/name",
-             "/users/1/missing#"
+             "/users/1/missing#",
+             "/k#",
+             "#/k%23",
+             "/#",
+             "#/%23",
+             "/$defs/x#",
+             "#/$defs/x%23",
+             "/a#/b#",
+             "#/a%23/b%23"
            ]) == %{
-             "/users/1/profile#" => {:ok, "profile"},
-             "/users/1/profile#/name" => {:error, "not found"},
-             "/users/1/missing#" => {:error, "not found"}
+             "/users/1/profile#" => {:ok, %{"name" => "alice-hash"}},
+             "/users/1/profile#/name" => {:ok, "alice-hash"},
+             "/users/1/missing#" => {:error, "not found"},
+             "/k#" => {:ok, 7},
+             "#/k%23" => {:ok, 7},
+             "/#" => {:ok, 9},
+             "#/%23" => {:ok, 9},
+             "/$defs/x#" => {:ok, %{"const" => 1}},
+             "#/$defs/x%23" => {:ok, %{"const" => 1}},
+             "/a#/b#" => {:ok, 2},
+             "#/a%23/b%23" => {:ok, 2}
            }
   end
 
-  test "batch_resolve/2 supports array indexes and index hash lookups" do
+  test "batch_resolve/2 returns not found for array indexes with trailing #" do
     doc = %{
       "items" => [
         %{"name" => "first"},
@@ -92,11 +114,13 @@ defmodule ExJSONPointerBatchTest do
     assert ExJSONPointer.batch_resolve(doc, [
              "/items/0/name",
              "/items/1#",
+             "#/items/1%23",
              "/items/3",
              "/items/1#/name"
            ]) == %{
              "/items/0/name" => {:ok, "first"},
-             "/items/1#" => {:ok, 1},
+             "/items/1#" => {:error, "not found"},
+             "#/items/1%23" => {:error, "not found"},
              "/items/3" => {:error, "not found"},
              "/items/1#/name" => {:error, "not found"}
            }
@@ -156,7 +180,7 @@ defmodule ExJSONPointerBatchTest do
 
     assert ExJSONPointer.batch_resolve_reduce(
              doc,
-             ["/items/0/name", "/items/1/name", "/items/2/name", "/items/1#"],
+             ["/items/0/name", "/items/1/name", "/items/2/name", "/items/1"],
              0,
              fn _pointer, result, acc ->
                case result do
@@ -165,6 +189,48 @@ defmodule ExJSONPointerBatchTest do
                end
              end
            ) == 3
+  end
+
+  test "batch_resolve_reduce/4 treats literal # keys consistently in maps and lists" do
+    doc = %{
+      "k" => 0,
+      "k#" => 7,
+      "#" => 9,
+      "$defs" => %{"x#" => %{"const" => 1}},
+      "a#" => %{"b#" => 2},
+      "items" => ["a", "b"]
+    }
+
+    pointers = [
+      "/k#",
+      "#/k%23",
+      "/#",
+      "#/%23",
+      "/$defs/x#",
+      "#/$defs/x%23",
+      "/a#/b#",
+      "#/a%23/b%23",
+      "/items/0#",
+      "#/items/0%23"
+    ]
+
+    actual =
+      ExJSONPointer.batch_resolve_reduce(doc, pointers, %{}, fn pointer, result, acc ->
+        Map.put(acc, pointer, result)
+      end)
+
+    assert actual == %{
+             "/k#" => {:ok, 7},
+             "#/k%23" => {:ok, 7},
+             "/#" => {:ok, 9},
+             "#/%23" => {:ok, 9},
+             "/$defs/x#" => {:ok, %{"const" => 1}},
+             "#/$defs/x%23" => {:ok, %{"const" => 1}},
+             "/a#/b#" => {:ok, 2},
+             "#/a%23/b%23" => {:ok, 2},
+             "/items/0#" => {:error, "not found"},
+             "#/items/0%23" => {:error, "not found"}
+           }
   end
 
   test "batch_resolve/2 is equivalent to resolving each unique pointer independently" do
@@ -263,10 +329,12 @@ defmodule ExJSONPointerBatchTest do
     assert expected["/items/01/value"] == {:ok, 1}
     assert expected["/items/+1/value"] == {:ok, 1}
     assert expected["/items/-1/value"] == {:ok, 12}
-    assert expected["/items/-2#"] == {:ok, -2}
+    assert expected["/items/-2#"] == {:error, "not found"}
+    assert expected["/items/01#"] == {:error, "not found"}
+    assert expected["/items/+1#"] == {:error, "not found"}
   end
 
-  test "batch_resolve/2 preserves nil and terminal versus nonterminal hash semantics" do
+  test "batch_resolve/2 preserves nil and literal hash semantics" do
     doc = %{
       "object" => %{
         "value" => nil,
@@ -287,11 +355,11 @@ defmodule ExJSONPointerBatchTest do
 
     assert ExJSONPointer.batch_resolve(doc, pointers) == %{
              "/object/value" => {:ok, nil},
-             "/object/value#" => {:ok, "value"},
+             "/object/value#" => {:ok, %{"nested" => "literal hash"}},
              "/object/value#/nested" => {:ok, "literal hash"},
              "/object/missing#" => {:error, "not found"},
              "/items/0" => {:ok, nil},
-             "/items/0#" => {:ok, 0},
+             "/items/0#" => {:error, "not found"},
              "/items/0#/missing" => {:error, "not found"}
            }
   end

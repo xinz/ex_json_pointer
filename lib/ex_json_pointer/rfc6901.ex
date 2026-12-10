@@ -39,8 +39,7 @@ defmodule ExJSONPointer.RFC6901 do
         error
 
       tokens ->
-        target_depth = length(tokens) - prefix
-        resolve_relative_context(document, tokens, 0, target_depth, :error, :error)
+        resolve_relative_context(document, tokens, length(tokens) - prefix)
     end
   end
 
@@ -185,10 +184,6 @@ defmodule ExJSONPointer.RFC6901 do
 
   def process(value, []), do: {:ok, value}
 
-  def process(document, [ref_token]) when is_list(document) or is_map(document) do
-    value_to_token(document, ref_token)
-  end
-
   def process(document, [ref_token | rest]) when is_map(document) do
     key = unescape(ref_token)
 
@@ -223,29 +218,7 @@ defmodule ExJSONPointer.RFC6901 do
     end
   end
 
-  def value_to_token(document, "") when is_map(document), do: find_value_by_token(document, "")
-
-  def value_to_token(document, token) when is_map(document) do
-    if :binary.last(token) == ?# do
-      token = binary_part(token, 0, byte_size(token) - 1)
-      find_value_by_token(document, token, true)
-    else
-      find_value_by_token(document, token)
-    end
-  end
-
-  def value_to_token(document, "") when is_list(document), do: find_value_by_index(document, "")
-
-  def value_to_token(document, token) when is_list(document) do
-    if :binary.last(token) == ?# do
-      token = binary_part(token, 0, byte_size(token) - 1)
-      find_value_by_index(document, token, true)
-    else
-      find_value_by_index(document, token)
-    end
-  end
-
-  def value_to_token(_, _), do: @error_not_found
+  def value_to_token(document, token), do: fetch_child(document, token)
 
   def fetch_child(document, token) when is_map(document) do
     case Map.fetch(document, unescape(token)) do
@@ -272,49 +245,31 @@ defmodule ExJSONPointer.RFC6901 do
     end
   end
 
-  defp find_value_by_index(document, token, return_index \\ false) do
-    with {:ok, index} <- parse_index(token),
-         {:ok, value} <- Enum.fetch(document, index) do
-      if return_index, do: {:ok, index}, else: {:ok, value}
-    else
-      _ -> @error_not_found
+  defp resolve_relative_context(document, tokens, target_depth) when target_depth < 0 do
+    with {:ok, _start} <- process(document, tokens) do
+      {:ok, :out_of_bounds}
     end
   end
 
-  defp find_value_by_token(document, token, return_token \\ false) do
-    case Map.fetch(document, unescape(token)) do
-      {:ok, _value} when return_token -> {:ok, token}
-      {:ok, value} -> {:ok, value}
-      :error -> @error_not_found
+  defp resolve_relative_context(document, tokens, 0) do
+    with {:ok, _start} <- process(document, tokens) do
+      {:ok, {:root, document}}
     end
   end
 
-  defp resolve_relative_context(value, [], depth, target_depth, target, parent) do
-    target = capture_relative_target(target, value, depth, target_depth)
-    {:ok, value, target, parent}
-  end
-
-  defp resolve_relative_context(value, [token | rest], depth, target_depth, target, parent) do
-    target = capture_relative_target(target, value, depth, target_depth)
-
-    parent =
-      if depth == target_depth - 1 do
-        {:ok, value, token}
-      else
-        parent
-      end
-
-    case fetch_child(value, token) do
-      {:ok, child} ->
-        resolve_relative_context(child, rest, depth + 1, target_depth, target, parent)
-
-      {:error, _} = error ->
-        error
+  defp resolve_relative_context(parent, [token | rest], 1) do
+    with {:ok, target} <- fetch_child(parent, token),
+         {:ok, _start} <- process(target, rest) do
+      {:ok, {:node, target, parent, token}}
     end
   end
 
-  defp capture_relative_target(_target, value, depth, depth), do: {:ok, value}
-  defp capture_relative_target(target, _value, _depth, _target_depth), do: target
+  defp resolve_relative_context(document, [token | rest], remaining_depth) do
+    case fetch_child(document, token) do
+      {:ok, child} -> resolve_relative_context(child, rest, remaining_depth - 1)
+      {:error, _} = error -> error
+    end
+  end
 
   def resolve_while(document, pointer, acc, resolve_fun)
       when is_map(document) and is_binary(pointer)
