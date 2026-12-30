@@ -13,33 +13,33 @@ defmodule ExJSONPointer.BatchResolver do
 
   @error_not_found {:error, "not found"}
 
-  def resolve(document, pointers) when is_list(pointers) do
+  def resolve(json_value, pointers) when is_list(pointers) do
     reduce_fun = fn pointer, result, acc -> Map.put(acc, pointer, result) end
 
     if should_prefer_fallback?(pointers) do
-      fallback_batch_to_resolve(document, pointers, %{}, reduce_fun)
+      fallback_batch_to_resolve(json_value, pointers, %{}, reduce_fun)
     else
-      do_batch_resolve_reduce(document, pointers, %{}, reduce_fun)
+      do_batch_resolve_reduce(json_value, pointers, %{}, reduce_fun)
     end
   end
 
-  def reduce(document, pointers, acc, reduce_fun)
+  def reduce(json_value, pointers, acc, reduce_fun)
       when is_list(pointers) and is_function(reduce_fun, 3) do
     if should_prefer_fallback?(pointers) do
-      fallback_batch_to_resolve(document, pointers, acc, reduce_fun)
+      fallback_batch_to_resolve(json_value, pointers, acc, reduce_fun)
     else
-      do_batch_resolve_reduce(document, pointers, acc, reduce_fun)
+      do_batch_resolve_reduce(json_value, pointers, acc, reduce_fun)
     end
   end
 
-  defp do_batch_resolve_reduce(document, pointers, acc, reduce_fun) do
+  defp do_batch_resolve_reduce(json_value, pointers, acc, reduce_fun) do
     {acc, groups, total} =
-      classify_batch_pointers(document, pointers, {acc, %{}, 0}, reduce_fun)
+      classify_batch_pointers(json_value, pointers, {acc, %{}, 0}, reduce_fun)
 
     if should_use_grouped_batch?(total, map_size(groups)) do
-      batch_process_groups(document, groups, acc, reduce_fun)
+      batch_process_groups(json_value, groups, acc, reduce_fun)
     else
-      fallback_batch_groups_to_resolve(document, groups, acc, reduce_fun)
+      fallback_batch_groups_to_resolve(json_value, groups, acc, reduce_fun)
     end
   end
 
@@ -83,23 +83,23 @@ defmodule ExJSONPointer.BatchResolver do
 
   defp should_use_grouped_batch?(_total, _unique_first_tokens), do: false
 
-  defp classify_batch_pointers(_document, [], acc, _reduce_fun), do: acc
+  defp classify_batch_pointers(_json_value, [], acc, _reduce_fun), do: acc
 
-  defp classify_batch_pointers(document, [pointer | rest], acc, reduce_fun) do
-    result = classify_batch_pointer(document, pointer, acc, reduce_fun)
-    classify_batch_pointers(document, rest, result, reduce_fun)
+  defp classify_batch_pointers(json_value, [pointer | rest], acc, reduce_fun) do
+    result = classify_batch_pointer(json_value, pointer, acc, reduce_fun)
+    classify_batch_pointers(json_value, rest, result, reduce_fun)
   end
 
-  defp classify_batch_pointer(document, pointer, {acc, groups, total}, reduce_fun) do
+  defp classify_batch_pointer(json_value, pointer, {acc, groups, total}, reduce_fun) do
     case split_json_pointer(pointer) do
       [] ->
-        {reduce_fun.(pointer, {:ok, document}, acc), groups, total + 1}
+        {reduce_fun.(pointer, {:ok, json_value}, acc), groups, total + 1}
 
       {:error, _} = error ->
         {reduce_fun.(pointer, error, acc), groups, total + 1}
 
       [first] ->
-        result = fetch_child(document, first)
+        result = fetch_child(json_value, first)
         {reduce_fun.(pointer, result, acc), groups, total + 1}
 
       [first | rest] ->
@@ -107,60 +107,60 @@ defmodule ExJSONPointer.BatchResolver do
     end
   end
 
-  defp fallback_batch_to_resolve(document, pointers, acc, reduce_fun) do
+  defp fallback_batch_to_resolve(json_value, pointers, acc, reduce_fun) do
     Enum.reduce(pointers, acc, fn pointer, inner_acc ->
-      reduce_fun.(pointer, RFC6901.resolve(document, pointer), inner_acc)
+      reduce_fun.(pointer, RFC6901.resolve(json_value, pointer), inner_acc)
     end)
   end
 
-  defp fallback_batch_groups_to_resolve(document, groups, acc, reduce_fun) do
+  defp fallback_batch_groups_to_resolve(json_value, groups, acc, reduce_fun) do
     Enum.reduce(groups, acc, fn {first_token, entries}, inner_acc ->
-      fallback_batch_tokens_to_resolve(document, first_token, entries, inner_acc, reduce_fun)
+      fallback_batch_tokens_to_resolve(json_value, first_token, entries, inner_acc, reduce_fun)
     end)
   end
 
-  defp fallback_batch_tokens_to_resolve(_document, _first_token, [], acc, _reduce_fun), do: acc
+  defp fallback_batch_tokens_to_resolve(_json_value, _first_token, [], acc, _reduce_fun), do: acc
 
   defp fallback_batch_tokens_to_resolve(
-         document,
+         json_value,
          first_token,
          [{pointer, rest_tokens} | rest],
          acc,
          reduce_fun
        ) do
-    result = process(document, [first_token | rest_tokens])
+    result = process(json_value, [first_token | rest_tokens])
     acc = reduce_fun.(pointer, result, acc)
-    fallback_batch_tokens_to_resolve(document, first_token, rest, acc, reduce_fun)
+    fallback_batch_tokens_to_resolve(json_value, first_token, rest, acc, reduce_fun)
   end
 
-  defp batch_process_groups(_document, groups, acc, _reduce_fun)
+  defp batch_process_groups(_value, groups, acc, _reduce_fun)
        when map_size(groups) == 0,
        do: acc
 
-  defp batch_process_groups(document, groups, acc, reduce_fun) when is_list(document) do
+  defp batch_process_groups(array, groups, acc, reduce_fun) when is_list(array) do
     if enough_indexed_list_groups?(groups, 8) do
       # Canonical indexes share one forward traversal; aliases and negatives use the compatibility path.
-      {indexed_groups, acc} = index_list_groups(document, groups, {[], acc}, reduce_fun)
+      {indexed_groups, acc} = index_list_groups(array, groups, {[], acc}, reduce_fun)
       indexed_groups = :lists.keysort(1, indexed_groups)
-      traverse_indexed_groups(document, 0, indexed_groups, acc, reduce_fun)
+      traverse_indexed_groups(array, 0, indexed_groups, acc, reduce_fun)
     else
-      batch_process_groups_independently(document, groups, acc, reduce_fun)
+      batch_process_groups_independently(array, groups, acc, reduce_fun)
     end
   end
 
-  defp batch_process_groups(document, groups, acc, reduce_fun) do
-    batch_process_groups_independently(document, groups, acc, reduce_fun)
+  defp batch_process_groups(value, groups, acc, reduce_fun) do
+    batch_process_groups_independently(value, groups, acc, reduce_fun)
   end
 
-  defp batch_process_groups_independently(document, groups, acc, reduce_fun) do
-    batch_process_group_list(document, Map.to_list(groups), acc, reduce_fun)
+  defp batch_process_groups_independently(value, groups, acc, reduce_fun) do
+    batch_process_group_list(value, Map.to_list(groups), acc, reduce_fun)
   end
 
-  defp batch_process_group_list(_document, [], acc, _reduce_fun), do: acc
+  defp batch_process_group_list(_value, [], acc, _reduce_fun), do: acc
 
-  defp batch_process_group_list(document, [{token, entries} | rest], acc, reduce_fun) do
-    acc = batch_process_child_group(document, token, entries, acc, reduce_fun)
-    batch_process_group_list(document, rest, acc, reduce_fun)
+  defp batch_process_group_list(value, [{token, entries} | rest], acc, reduce_fun) do
+    acc = batch_process_child_group(value, token, entries, acc, reduce_fun)
+    batch_process_group_list(value, rest, acc, reduce_fun)
   end
 
   defp enough_indexed_list_groups?(groups, threshold) do
@@ -180,43 +180,43 @@ defmodule ExJSONPointer.BatchResolver do
     match?({:ok, _index}, canonical_index(token))
   end
 
-  defp batch_process_child_group(_document, _token, [], acc, _reduce_fun), do: acc
+  defp batch_process_child_group(_value, _token, [], acc, _reduce_fun), do: acc
 
-  defp batch_process_child_group(document, token, entries, acc, reduce_fun) do
-    case fetch_child(document, token) do
-      {:ok, next_document} ->
-        batch_process_entries(next_document, entries, acc, reduce_fun)
+  defp batch_process_child_group(value, token, entries, acc, reduce_fun) do
+    case fetch_child(value, token) do
+      {:ok, child} ->
+        batch_process_entries(child, entries, acc, reduce_fun)
 
       {:error, _} = error ->
         fail_entries(entries, error, acc, reduce_fun)
     end
   end
 
-  defp batch_process_entries(document, entries, acc, reduce_fun) do
-    {acc, groups} = batch_partition_direct(document, entries, {acc, %{}}, reduce_fun)
-    batch_process_groups(document, groups, acc, reduce_fun)
+  defp batch_process_entries(value, entries, acc, reduce_fun) do
+    {acc, groups} = batch_partition_direct(value, entries, {acc, %{}}, reduce_fun)
+    batch_process_groups(value, groups, acc, reduce_fun)
   end
 
-  defp batch_partition_direct(_document, [], result, _reduce_fun), do: result
+  defp batch_partition_direct(_value, [], result, _reduce_fun), do: result
 
   defp batch_partition_direct(
-         document,
+         value,
          [{pointer, [next]} | rest],
          {acc, groups},
          reduce_fun
        ) do
-    acc = reduce_fun.(pointer, fetch_child(document, next), acc)
-    batch_partition_direct(document, rest, {acc, groups}, reduce_fun)
+    acc = reduce_fun.(pointer, fetch_child(value, next), acc)
+    batch_partition_direct(value, rest, {acc, groups}, reduce_fun)
   end
 
   defp batch_partition_direct(
-         document,
+         value,
          [{pointer, [next | other_tokens]} | rest],
          {acc, groups},
          reduce_fun
        ) do
     groups = prepend_group_entry(groups, next, {pointer, other_tokens})
-    batch_partition_direct(document, rest, {acc, groups}, reduce_fun)
+    batch_partition_direct(value, rest, {acc, groups}, reduce_fun)
   end
 
   defp prepend_group_entry(groups, key, entry) do
@@ -226,20 +226,20 @@ defmodule ExJSONPointer.BatchResolver do
     end
   end
 
-  defp index_list_groups(document, groups, acc, reduce_fun) do
+  defp index_list_groups(array, groups, acc, reduce_fun) do
     Enum.reduce(groups, acc, fn {token, entries}, {indexed_groups, inner_acc} ->
       case canonical_index(token) do
         {:ok, index} ->
           {[{index, entries} | indexed_groups], inner_acc}
 
         :error ->
-          inner_acc = batch_process_child_group(document, token, entries, inner_acc, reduce_fun)
+          inner_acc = batch_process_child_group(array, token, entries, inner_acc, reduce_fun)
           {indexed_groups, inner_acc}
       end
     end)
   end
 
-  defp traverse_indexed_groups(_document, _index, [], acc, _reduce_fun), do: acc
+  defp traverse_indexed_groups(_array, _index, [], acc, _reduce_fun), do: acc
 
   defp traverse_indexed_groups([], _index, indexed_groups, acc, reduce_fun) do
     Enum.reduce(indexed_groups, acc, fn {_index, entries}, inner_acc ->

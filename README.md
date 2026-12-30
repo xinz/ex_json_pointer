@@ -91,6 +91,27 @@ iex> ExJSONPointer.resolve(%{"a" => %{"b" => %{"c" => [1, 2, 3]}}}, "#a")
 {:error, "invalid JSON pointer syntax"}
 ```
 
+### Scalar roots
+
+`resolve/2`, `resolve_compiled/2`, `batch_resolve/2`, and `batch_resolve_reduce/4` accept any decoded JSON value, including strings, numbers, booleans, and JSON null (`nil`). Only `""` and `"#"` select the root. A scalar has no children, so a valid pointer with one or more tokens returns `{:error, "not found"}`.
+
+```elixir
+iex> ExJSONPointer.resolve(false, "#")
+{:ok, false}
+
+iex> ExJSONPointer.resolve(nil, "")
+{:ok, nil}
+
+iex> ExJSONPointer.resolve(false, "#/")
+{:error, "not found"}
+
+iex> ExJSONPointer.resolve(%{"" => false}, "#/")
+{:ok, false}
+
+iex> ExJSONPointer.resolve(false, "#bad")
+{:error, "invalid JSON pointer syntax"}
+```
+
 ## Compiled pointers
 
 When the same pointer is applied repeatedly, compile it once to avoid repeated

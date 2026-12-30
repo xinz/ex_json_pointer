@@ -5,9 +5,14 @@ defmodule ExJSONPointer do
              |> Enum.fetch!(1)
 
   @typedoc """
-  The JSON document to be processed (a map or a list).
+  A JSON object or array, represented by a map or a list.
   """
   @type document :: map() | list()
+
+  @typedoc """
+  Any decoded JSON value, including scalars and JSON null (`nil`).
+  """
+  @type json_value :: document() | String.t() | number() | boolean() | nil
 
   @typedoc """
   The JSON Pointer string following RFC 6901.
@@ -55,6 +60,10 @@ defmodule ExJSONPointer do
   - A JSON String Representation starting with `/`.
   - A URI Fragment Identifier Representation starting with `#/` (or a percent-encoded leading slash `#%2F` / `#%2f`).
 
+  The root can be any JSON value. For a scalar root, `""` and `"#"` return the
+  scalar itself. A valid pointer with one or more tokens returns `{:error, "not found"}`.
+  Invalid syntax still returns `{:error, "invalid JSON pointer syntax"}`.
+
   In RFC 6901 resolution, `#` inside reference tokens is treated literally (and percent-encoded as `%23` in URI fragments). Use `resolve/3` with `"0#"` for Relative JSON Pointer key/index lookup.
 
   ## Examples
@@ -69,8 +78,8 @@ defmodule ExJSONPointer do
       iex> ExJSONPointer.resolve(doc, "##foo")
       {:error, "invalid JSON pointer syntax"}
   """
-  @spec resolve(document, pointer) :: result
-  defdelegate resolve(document, pointer), to: __MODULE__.RFC6901
+  @spec resolve(json_value, pointer) :: result
+  defdelegate resolve(json_value, pointer), to: __MODULE__.RFC6901
 
   @doc """
   Parses a JSON Pointer once so it can be resolved repeatedly.
@@ -92,13 +101,14 @@ defmodule ExJSONPointer do
   defdelegate compile(pointer), to: __MODULE__.RFC6901
 
   @doc """
-  Resolves a previously compiled JSON Pointer against a document.
+  Resolves a previously compiled JSON Pointer against any JSON value, with the
+  same root and child lookup semantics as `resolve/2`.
 
   Use this function when a pointer is reused enough times to amortize the
   one-time `compile/1` call. For one-off lookups, `resolve/2` remains simpler.
   """
-  @spec resolve_compiled(document, compiled_pointer) :: result
-  defdelegate resolve_compiled(document, pointer), to: __MODULE__.RFC6901
+  @spec resolve_compiled(json_value, compiled_pointer) :: result
+  defdelegate resolve_compiled(json_value, compiled_pointer), to: __MODULE__.RFC6901
 
   @doc """
   Resolves multiple JSON Pointers against a JSON document in a batch.
@@ -119,7 +129,7 @@ defmodule ExJSONPointer do
 
   ## Parameters
 
-  - `document`: The JSON document to be processed.
+  - `json_value`: Any JSON value, including a scalar root.
   - `pointers`: A list of JSON pointer strings.
 
   ## Notes
@@ -156,8 +166,8 @@ defmodule ExJSONPointer do
         "foo" => {:error, "invalid JSON pointer syntax"}
       }
   """
-  @spec batch_resolve(document, [pointer]) :: %{pointer => result}
-  defdelegate batch_resolve(document, pointers), to: __MODULE__.RFC6901
+  @spec batch_resolve(json_value, [pointer]) :: %{pointer => result}
+  defdelegate batch_resolve(json_value, pointers), to: __MODULE__.RFC6901
 
   @doc """
   Resolves multiple JSON Pointers against a JSON document and reduces the results
@@ -176,7 +186,7 @@ defmodule ExJSONPointer do
 
   ## Parameters
 
-  - `document`: The JSON document to be processed.
+  - `json_value`: Any JSON value, including a scalar root.
   - `pointers`: A list of JSON pointer strings.
   - `acc`: The initial accumulator.
   - `reduce_fun`: A reducer callback invoked exactly once for each pointer occurrence.
@@ -220,8 +230,9 @@ defmodule ExJSONPointer do
         {"foo", {:error, "invalid JSON pointer syntax"}}
       ]
   """
-  @spec batch_resolve_reduce(document, [pointer], acc, batch_reduce_fun(acc)) :: acc when acc: term()
-  defdelegate batch_resolve_reduce(document, pointers, acc, reduce_fun), to: __MODULE__.RFC6901
+  @spec batch_resolve_reduce(json_value, [pointer], acc, batch_reduce_fun(acc)) :: acc
+        when acc: term()
+  defdelegate batch_resolve_reduce(json_value, pointers, acc, reduce_fun), to: __MODULE__.RFC6901
 
   @doc """
   Resolves a relative JSON pointer starting from a specific location within a JSON document.
