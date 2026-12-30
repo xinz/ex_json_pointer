@@ -17,7 +17,7 @@ defmodule ExJSONPointer.Relative do
     end
   end
 
-  def resolve(_docoument, "", _relative) do
+  def resolve(_document, "", _relative) do
     # Refer https://datatracker.ietf.org/doc/html/draft-hha-relative-json-pointer-00#section-4
     # If the current referenced value is the root of the document, then evaluation fails.
     @error_not_found

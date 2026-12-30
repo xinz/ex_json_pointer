@@ -12,14 +12,9 @@ defmodule ExJSONPointer.RFC6901 do
                       (byte_size(pointer) >= 4 and
                          binary_part(pointer, 0, 4) in ["#%2F", "#%2f"]))
 
-  def resolve(document, ""), do: {:ok, document}
-  def resolve(document, "#"), do: {:ok, document}
-
-  def resolve(document, pointer)
-      when is_map(document) and is_binary(pointer)
-      when is_list(document) and is_binary(pointer) do
-    do_resolve(document, pointer)
-  end
+  def resolve(json_value, ""), do: {:ok, json_value}
+  def resolve(json_value, "#"), do: {:ok, json_value}
+  def resolve(json_value, pointer) when is_binary(pointer), do: do_resolve(json_value, pointer)
 
   def compile(pointer) when is_binary(pointer) do
     case split_json_pointer(pointer) do
@@ -30,12 +25,8 @@ defmodule ExJSONPointer.RFC6901 do
 
   def compile(_pointer), do: @error_invalid_syntax
 
-  def resolve_compiled(document, %Compiled{tokens: []}), do: {:ok, document}
-
-  def resolve_compiled(document, %Compiled{tokens: tokens})
-      when is_map(document) or is_list(document) do
-    process(document, tokens)
-  end
+  def resolve_compiled(json_value, %Compiled{tokens: []}), do: {:ok, json_value}
+  def resolve_compiled(json_value, %Compiled{tokens: tokens}), do: process(json_value, tokens)
 
   def relative_context(document, pointer, prefix)
       when (is_map(document) or is_list(document)) and is_binary(pointer) and
@@ -106,9 +97,9 @@ defmodule ExJSONPointer.RFC6901 do
   end
   def valid_json_pointer?(_), do: false
 
-  defdelegate batch_resolve(document, pointers), to: BatchResolver, as: :resolve
+  defdelegate batch_resolve(json_value, pointers), to: BatchResolver, as: :resolve
 
-  defdelegate batch_resolve_reduce(document, pointers, acc, reduce_fun),
+  defdelegate batch_resolve_reduce(json_value, pointers, acc, reduce_fun),
     to: BatchResolver,
     as: :reduce
 
@@ -157,31 +148,31 @@ defmodule ExJSONPointer.RFC6901 do
   defp uri_fragment_char_unescaped?(?#), do: false
   defp uri_fragment_char_unescaped?(char), do: URI.char_unescaped?(char)
 
-  defp do_resolve(document, pointer) when is_binary(pointer) do
+  defp do_resolve(json_value, pointer) when is_binary(pointer) do
     case split_json_pointer(pointer) do
       {:error, _} = error ->
         error
 
       tokens ->
-        process(document, tokens)
+        process(json_value, tokens)
     end
   end
 
   def process(value, []), do: {:ok, value}
 
-  def process(document, [ref_token | rest]) when is_map(document) do
+  def process(object, [ref_token | rest]) when is_map(object) do
     key = unescape(ref_token)
 
-    case document do
-      %{^key => value} -> process(value, rest)
+    case object do
+      %{^key => child} -> process(child, rest)
       %{} -> @error_not_found
     end
   end
 
-  def process(document, [ref_token | rest]) when is_list(document) do
+  def process(array, [ref_token | rest]) when is_list(array) do
     case parse_index(ref_token) do
-      {:ok, index} when index >= 0 -> process_list_index(document, index, rest)
-      {:ok, index} -> process_negative_list_index(document, index, rest)
+      {:ok, index} when index >= 0 -> process_list_index(array, index, rest)
+      {:ok, index} -> process_negative_list_index(array, index, rest)
       :error -> @error_not_found
     end
   end
@@ -196,32 +187,32 @@ defmodule ExJSONPointer.RFC6901 do
 
   defp process_list_index([], _index, _ref_tokens), do: @error_not_found
 
-  defp process_negative_list_index(document, index, ref_tokens) do
-    case Enum.fetch(document, index) do
+  defp process_negative_list_index(array, index, ref_tokens) do
+    case Enum.fetch(array, index) do
       {:ok, value} -> process(value, ref_tokens)
       :error -> @error_not_found
     end
   end
 
-  def value_to_token(document, token), do: fetch_child(document, token)
+  def value_to_token(value, token), do: fetch_child(value, token)
 
-  def fetch_child(document, token) when is_map(document) do
-    case Map.fetch(document, unescape(token)) do
+  def fetch_child(object, token) when is_map(object) do
+    case Map.fetch(object, unescape(token)) do
       {:ok, value} -> {:ok, value}
       :error -> @error_not_found
     end
   end
 
-  def fetch_child(document, token) when is_list(document) do
+  def fetch_child(array, token) when is_list(array) do
     with {:ok, index} <- parse_index(token),
-         {:ok, value} <- Enum.fetch(document, index) do
+         {:ok, value} <- Enum.fetch(array, index) do
       {:ok, value}
     else
       _ -> @error_not_found
     end
   end
 
-  def fetch_child(_document, _token), do: @error_not_found
+  def fetch_child(_value, _token), do: @error_not_found
 
   defp parse_index(token) do
     case Integer.parse(token) do
@@ -249,8 +240,8 @@ defmodule ExJSONPointer.RFC6901 do
     end
   end
 
-  defp resolve_relative_context(document, [token | rest], remaining_depth) do
-    case fetch_child(document, token) do
+  defp resolve_relative_context(value, [token | rest], remaining_depth) do
+    case fetch_child(value, token) do
       {:ok, child} -> resolve_relative_context(child, rest, remaining_depth - 1)
       {:error, _} = error -> error
     end
@@ -287,14 +278,14 @@ defmodule ExJSONPointer.RFC6901 do
   end
 
   # Decoded map keys must bypass fetch_child/2's JSON Pointer unescaping.
-  defp fetch_decoded_child(document, token) when is_map(document) do
-    case Map.fetch(document, token) do
+  defp fetch_decoded_child(object, token) when is_map(object) do
+    case Map.fetch(object, token) do
       {:ok, value} -> {:ok, value}
       :error -> @error_not_found
     end
   end
 
-  defp fetch_decoded_child(document, token), do: fetch_child(document, token)
+  defp fetch_decoded_child(value, token), do: fetch_child(value, token)
 
   def split_json_pointer(pointer, opts \\ [])
   def split_json_pointer("", _opts), do: []
