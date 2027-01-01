@@ -264,6 +264,19 @@ iex> ExJSONPointer.resolve(data2, "/features/0/url", "2#") # key name of ancesto
 {:ok, "features"}
 ```
 
+Line feeds in the slash-prefixed part of a relative pointer are part of the key.
+A final line feed is no longer ignored: `"0/a\n"` selects `"a\n"`, not `"a"`.
+A line break after a bare number, an index adjustment, or the `#` operator is invalid.
+
+```elixir
+iex> doc = %{"root" => %{"a" => 1, "a\n" => 2}}
+iex> ExJSONPointer.resolve(doc, "/root", "0/a\n")
+{:ok, 2}
+
+iex> ExJSONPointer.valid_relative_json_pointer?("0#\n")
+false
+```
+
 ## Validation
 
 Use `valid_json_pointer?/1` (RFC 6901 §5 JSON string representation) and `valid_relative_json_pointer?/1` to validate pointer syntax:

@@ -245,6 +245,9 @@ defmodule ExJSONPointer do
   - An optional JSON pointer to navigate downwards from the referenced location.
   - Or a `#` to retrieve the key/index of the current value.
 
+  Line feeds in reference tokens are preserved, including a final line feed.
+  For example, `"0/a\\n"` looks up the key `"a\\n"`, not `"a"`.
+
   ## Parameters
 
   - `document`: The JSON document to be processed.
@@ -451,6 +454,9 @@ defmodule ExJSONPointer do
   - Followed by either:
     - A hash character `#`
     - A JSON Pointer (starting with `/` or empty)
+
+  The entire input must match. Line breaks are allowed only within the
+  slash-prefixed JSON Pointer, not after a bare number or the `#` operator.
 
   ## Examples
 
