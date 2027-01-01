@@ -1,4 +1,4 @@
-defmodule ExJSONPointerBatchTest do
+defmodule ExJSONPointer.BatchTest do
   use ExUnit.Case
 
   test "batch_resolve/2" do

@@ -1,4 +1,4 @@
-defmodule ExJSONPointerTest do
+defmodule ExJSONPointer.Test do
   use ExUnit.Case
   doctest ExJSONPointer
 

@@ -1,4 +1,4 @@
-defmodule ExJSONPointerResolveWhileTest do
+defmodule ExJSONPointer.ResolveWhileTest do
   use ExUnit.Case, async: true
 
   test "empty paths reference the root without invoking the callback" do

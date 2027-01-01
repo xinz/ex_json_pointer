@@ -1,4 +1,4 @@
-defmodule ExJSONPointerValidJsonPointerTest do
+defmodule ExJSONPointer.ValidJSONPointerTest do
   use ExUnit.Case, async: true
 
   describe "valid_json_pointer?/1" do
